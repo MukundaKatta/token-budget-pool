@@ -1,0 +1,15 @@
+[package]
+name = "token-budget-pool"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+description = "Shared token + dollar budget across concurrent LLM tasks. Thread-safe, returns BudgetExceeded when a record would push past a cap. Zero deps."
+authors = ["Mukunda Rao Katta <mukunda.vjcs6@gmail.com>"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/MukundaKatta/token-budget-pool"
+homepage = "https://github.com/MukundaKatta/token-budget-pool"
+documentation = "https://docs.rs/token-budget-pool"
+readme = "README.md"
+keywords = ["llm", "budget", "tokens", "cost", "agent"]
+categories = ["concurrency", "data-structures"]
+exclude = [".github/*", "target/*"]
