@@ -56,8 +56,10 @@ pub struct Totals {
 
 impl Totals {
     /// Sum of input + output tokens.
+    ///
+    /// Saturates at `u64::MAX` rather than overflowing.
     pub fn total_tokens(&self) -> u64 {
-        self.input_tokens + self.output_tokens
+        self.input_tokens.saturating_add(self.output_tokens)
     }
 }
 
@@ -118,11 +120,14 @@ impl BudgetPool {
         output_tokens: u64,
         cost_usd: f64,
     ) -> Result<Totals, BudgetExceeded> {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
 
-        let next_in = s.input_tokens + input_tokens;
-        let next_out = s.output_tokens + output_tokens;
-        let next_total = next_in + next_out;
+        // Saturating arithmetic: an addition that would overflow lands on the
+        // max value, which is guaranteed to exceed any cap and be rejected
+        // below. Wrapping arithmetic would silently bypass a cap.
+        let next_in = s.input_tokens.saturating_add(input_tokens);
+        let next_out = s.output_tokens.saturating_add(output_tokens);
+        let next_total = next_in.saturating_add(next_out);
         let next_cost = s.cost_usd + cost_usd;
 
         if let Some(cap) = self.caps.max_input_tokens {
@@ -171,7 +176,7 @@ impl BudgetPool {
 
     /// Read current totals.
     pub fn totals(&self) -> Totals {
-        *self.state.lock().unwrap()
+        *self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Read the caps.
@@ -181,6 +186,6 @@ impl BudgetPool {
 
     /// Reset the pool to zero totals (caps unchanged).
     pub fn reset(&self) {
-        *self.state.lock().unwrap() = Totals::default();
+        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = Totals::default();
     }
 }

@@ -31,10 +31,7 @@ fn output_cap_blocks() {
         max_output_tokens: Some(500),
         ..Default::default()
     });
-    assert_eq!(
-        p.record(0, 600, 0.0).unwrap_err().cap,
-        "output_tokens"
-    );
+    assert_eq!(p.record(0, 600, 0.0).unwrap_err().cap, "output_tokens");
 }
 
 #[test]
@@ -67,6 +64,43 @@ fn reset_clears_totals() {
     p.record(50, 0, 0.0).unwrap();
     p.reset();
     p.record(80, 0, 0.0).unwrap();
+}
+
+#[test]
+fn total_cap_not_bypassed_by_token_overflow() {
+    // Regression: a record large enough to overflow u64 must not wrap
+    // around to a small value and slip past the input cap.
+    let p = BudgetPool::with_caps(Caps {
+        max_input_tokens: Some(1000),
+        ..Default::default()
+    });
+    let err = p.record(u64::MAX, 2, 0.0).unwrap_err();
+    assert_eq!(err.cap, "input_tokens");
+    // Totals must remain untouched after the rejection.
+    assert_eq!(p.totals().total_tokens(), 0);
+    assert_eq!(p.totals().calls, 0);
+}
+
+#[test]
+fn total_cap_not_bypassed_when_split_overflows() {
+    // Input and output each fit their (absent) caps but together overflow
+    // u64; the total cap must still reject rather than wrap.
+    let p = BudgetPool::with_caps(Caps {
+        max_total_tokens: Some(1000),
+        ..Default::default()
+    });
+    let err = p.record(u64::MAX - 1, 5, 0.0).unwrap_err();
+    assert_eq!(err.cap, "total_tokens");
+    assert_eq!(p.totals().total_tokens(), 0);
+}
+
+#[test]
+fn total_tokens_saturates_instead_of_panicking() {
+    let p = BudgetPool::unconstrained();
+    p.record(u64::MAX, 0, 0.0).unwrap();
+    p.record(0, 10, 0.0).unwrap();
+    // input + output would overflow; saturate at u64::MAX instead.
+    assert_eq!(p.totals().total_tokens(), u64::MAX);
 }
 
 #[test]
