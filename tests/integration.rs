@@ -104,6 +104,55 @@ fn total_tokens_saturates_instead_of_panicking() {
 }
 
 #[test]
+fn nan_cost_is_rejected_and_does_not_poison_totals() {
+    // Regression: a NaN cost compared against a cap is always `false`, so an
+    // unchecked NaN would slip past the cost cap and poison the running total
+    // (every later comparison against NaN is then `false` too). It must be
+    // rejected outright with the totals left untouched.
+    let p = BudgetPool::with_caps(Caps {
+        max_cost_usd: Some(1.0),
+        ..Default::default()
+    });
+    assert_eq!(p.record(0, 0, f64::NAN).unwrap_err().cap, "cost_usd");
+    assert_eq!(p.totals().cost_usd, 0.0);
+    assert_eq!(p.totals().calls, 0);
+    // The cap still works afterwards.
+    p.record(0, 0, 0.9).unwrap();
+    assert_eq!(p.record(0, 0, 0.2).unwrap_err().cap, "cost_usd");
+}
+
+#[test]
+fn infinite_cost_is_rejected() {
+    let p = BudgetPool::unconstrained();
+    assert_eq!(p.record(0, 0, f64::INFINITY).unwrap_err().cap, "cost_usd");
+    assert_eq!(p.totals().calls, 0);
+}
+
+#[test]
+fn negative_cost_is_rejected() {
+    // A negative cost would refund spend and let a caller slip back under the
+    // budget; reject it without mutating state.
+    let p = BudgetPool::with_caps(Caps {
+        max_cost_usd: Some(1.0),
+        ..Default::default()
+    });
+    p.record(0, 0, 0.9).unwrap();
+    assert_eq!(p.record(0, 0, -0.5).unwrap_err().cap, "cost_usd");
+    assert_eq!(p.totals().cost_usd, 0.9);
+    assert_eq!(p.totals().calls, 1);
+}
+
+#[test]
+fn zero_cost_is_accepted() {
+    let p = BudgetPool::with_caps(Caps {
+        max_cost_usd: Some(1.0),
+        ..Default::default()
+    });
+    p.record(0, 0, 0.0).unwrap();
+    assert_eq!(p.totals().calls, 1);
+}
+
+#[test]
 fn concurrent_records_are_safe() {
     let p = Arc::new(BudgetPool::with_caps(Caps {
         max_input_tokens: Some(10_000),

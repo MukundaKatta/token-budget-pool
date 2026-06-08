@@ -114,6 +114,13 @@ impl BudgetPool {
 
     /// Record one call's usage. Returns the updated totals on success, or
     /// [`BudgetExceeded`] (totals unchanged) on cap breach.
+    ///
+    /// `cost_usd` must be a finite, non-negative number. A NaN, infinite, or
+    /// negative cost is rejected as a `cost_usd` breach with the totals left
+    /// untouched: such values cannot meaningfully be checked against a cap (a
+    /// NaN comparison is always `false`, which would silently bypass the cap
+    /// and poison the running total) and a negative cost would let a caller
+    /// claw spend back below the budget.
     pub fn record(
         &self,
         input_tokens: u64,
@@ -121,6 +128,19 @@ impl BudgetPool {
         cost_usd: f64,
     ) -> Result<Totals, BudgetExceeded> {
         let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+
+        // Reject non-finite or negative costs before touching any cap or the
+        // running total. Comparing a NaN against a cap is always `false`, so an
+        // unchecked NaN would slip past the cost cap and permanently poison the
+        // total; a negative cost would refund spend past the budget. Mirrors
+        // the saturating-token policy below: never let bad input bypass a cap.
+        if !cost_usd.is_finite() || cost_usd < 0.0 {
+            return Err(BudgetExceeded {
+                cap: "cost_usd",
+                limit: self.caps.max_cost_usd.unwrap_or(f64::INFINITY),
+                attempted: cost_usd,
+            });
+        }
 
         // Saturating arithmetic: an addition that would overflow lands on the
         // max value, which is guaranteed to exceed any cap and be rejected
